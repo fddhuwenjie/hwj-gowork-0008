@@ -8,8 +8,8 @@ import (
 
 // fakeClock 可控时钟
 type fakeClock struct {
-	mu    sync.Mutex
-	now   time.Time
+	mu  sync.Mutex
+	now time.Time
 }
 
 func (c *fakeClock) Now() time.Time {
@@ -197,5 +197,21 @@ func TestRunningBatchPerKiln(t *testing.T) {
 	_, err = repo.CreateBatch(kiln2.ID, 1000)
 	if err != nil {
 		t.Fatalf("不同窑炉创建批次失败: %v", err)
+	}
+}
+
+func TestCreateBatchAfterPreviousBatchEnds(t *testing.T) {
+	clock := newFakeClock(time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC))
+	repo := NewRepository(clock)
+	kiln, _ := repo.CreateKiln("测试窑炉")
+	first, err := repo.CreateBatch(kiln.ID, 1000)
+	if err != nil {
+		t.Fatalf("创建首个批次失败: %v", err)
+	}
+	if _, err := repo.EndBatch(first.ID); err != nil {
+		t.Fatalf("结束首个批次失败: %v", err)
+	}
+	if _, err := repo.CreateBatch(kiln.ID, 1100); err != nil {
+		t.Fatalf("已结束批次释放窑炉后应允许新批次: %v", err)
 	}
 }

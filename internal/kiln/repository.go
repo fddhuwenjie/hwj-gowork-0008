@@ -140,7 +140,6 @@ func (r *Repository) EndBatch(batchID string) (*Summary, error) {
 	batch.Status = StatusFinished
 	batch.Summary = &summary
 
-	delete(r.runningBatchByKiln, batch.KilnID)
 	return &summary, nil
 }
 
