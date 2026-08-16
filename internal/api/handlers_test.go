@@ -1,0 +1,82 @@
+package api
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"kiln-service/internal/kiln"
+)
+
+type fakeClock struct {
+	now time.Time
+}
+
+func (c *fakeClock) Now() time.Time { return c.now }
+
+func TestHTTPFlow(t *testing.T) {
+	clock := &fakeClock{now: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)}
+	repo := kiln.NewRepository(clock)
+	handler := NewHandler(repo)
+
+	// 创建窑炉
+	kilnBody := []byte(`{"name":"测试窑炉"}`)
+	req := httptest.NewRequest(http.MethodPost, "/kilns", bytes.NewReader(kilnBody))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("创建窑炉状态码 %d", w.Code)
+	}
+	var kilnResp kiln.Kiln
+	_ = json.Unmarshal(w.Body.Bytes(), &kilnResp)
+
+	// 创建批次
+	batchBody := []byte(`{"setpoint_limit":1200}`)
+	req = httptest.NewRequest(http.MethodPost, "/kilns/"+kilnResp.ID+"/batches", bytes.NewReader(batchBody))
+	req.Header.Set("Content-Type", "application/json")
+	w = httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("创建批次状态码 %d，响应 %s", w.Code, w.Body.String())
+	}
+	var batchResp kiln.Batch
+	_ = json.Unmarshal(w.Body.Bytes(), &batchResp)
+
+	// 添加读数
+	readingBody := []byte(`{"time":"2024-01-01T00:01:00Z","temperature":1250}`)
+	req = httptest.NewRequest(http.MethodPost, "/batches/"+batchResp.ID+"/readings", bytes.NewReader(readingBody))
+	req.Header.Set("Content-Type", "application/json")
+	w = httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("添加读数状态码 %d，响应 %s", w.Code, w.Body.String())
+	}
+
+	// 结束批次
+	req = httptest.NewRequest(http.MethodPost, "/batches/"+batchResp.ID+"/end", nil)
+	w = httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("结束批次状态码 %d，响应 %s", w.Code, w.Body.String())
+	}
+
+	// 查询摘要
+	req = httptest.NewRequest(http.MethodGet, "/batches/"+batchResp.ID+"/summary", nil)
+	w = httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("查询摘要状态码 %d", w.Code)
+	}
+	var summary kiln.Summary
+	_ = json.Unmarshal(w.Body.Bytes(), &summary)
+	if summary.PeakTemperature != 1250.0 {
+		t.Fatalf("峰值温度应为 1250，实际 %f", summary.PeakTemperature)
+	}
+	if len(summary.OverTempIntervals) != 1 {
+		t.Fatalf("超温区间数量应为 1，实际 %d", len(summary.OverTempIntervals))
+	}
+}
