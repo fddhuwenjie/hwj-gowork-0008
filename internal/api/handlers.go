@@ -80,6 +80,8 @@ func handleAddReading(w http.ResponseWriter, r *http.Request, repo *kiln.Reposit
 		switch {
 		case errors.Is(err, kiln.ErrBatchNotFound):
 			status = http.StatusNotFound
+		case errors.Is(err, kiln.ErrBatchAlreadyClosed):
+			status = http.StatusConflict
 		case errors.Is(err, kiln.ErrReadingTimeBeforeStart), errors.Is(err, kiln.ErrReadingTimeNotIncreasing):
 			status = http.StatusBadRequest
 		}
