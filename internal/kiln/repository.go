@@ -114,7 +114,9 @@ func (r *Repository) AddReading(batchID string, reading Reading) error {
 			return ErrReadingTimeNotIncreasing
 		}
 	}
-	if !reading.Time.After(batch.StartTime) {
+	// 读数时间不得早于批次开始时间；恰好等于开始时间（起始边界）应被接受，
+	// 故仅拒绝严格早于开始时间的读数，而非使用 !After（后者会连带拒绝 == 开始时间的首条读数）。
+	if reading.Time.Before(batch.StartTime) {
 		return ErrReadingTimeBeforeStart
 	}
 	batch.Readings = append(batch.Readings, reading)

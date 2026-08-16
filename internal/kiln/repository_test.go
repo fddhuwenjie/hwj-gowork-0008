@@ -91,6 +91,43 @@ func TestAddReadingTimeValidation(t *testing.T) {
 	}
 }
 
+// TestAddReadingStartBoundary 复现并固化起始边界：批次刚启动时，时间戳恰好等于
+// 批次开始时间的首条读数应被接受；开始前的读数与后续非递增读数仍被拒绝。
+func TestAddReadingStartBoundary(t *testing.T) {
+	clock := newFakeClock(time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC))
+	repo := NewRepository(clock)
+	kiln, _ := repo.CreateKiln("测试窑炉")
+	batch, _ := repo.CreateBatch(kiln.ID, 1000.0)
+
+	// 批次开始时间即 fake now（2024-01-01T00:00:00Z）
+	start := batch.StartTime
+
+	// 开始前的读数（首条）仍被拒绝
+	if err := repo.AddReading(batch.ID, Reading{Time: start.Add(-time.Minute), Temperature: 900}); err != ErrReadingTimeBeforeStart {
+		t.Fatalf("开始前读数应被拒绝（ErrReadingTimeBeforeStart），实际 %v", err)
+	}
+
+	// 起始边界：时间戳恰好等于批次开始时间的首条读数应被接受
+	if err := repo.AddReading(batch.ID, Reading{Time: start, Temperature: 950}); err != nil {
+		t.Fatalf("等于开始时间的首条读数应被接受，实际 %v", err)
+	}
+
+	// 稍晚的读数可写入
+	if err := repo.AddReading(batch.ID, Reading{Time: start.Add(time.Minute), Temperature: 960}); err != nil {
+		t.Fatalf("稍晚读数应可写入，实际 %v", err)
+	}
+
+	// 后续非递增（相同时间）仍被拒绝
+	if err := repo.AddReading(batch.ID, Reading{Time: start.Add(time.Minute), Temperature: 970}); err != ErrReadingTimeNotIncreasing {
+		t.Fatalf("相同时间非递增应被拒绝（ErrReadingTimeNotIncreasing），实际 %v", err)
+	}
+
+	// 后续时间倒退仍被拒绝
+	if err := repo.AddReading(batch.ID, Reading{Time: start, Temperature: 980}); err != ErrReadingTimeNotIncreasing {
+		t.Fatalf("时间倒退应被拒绝（ErrReadingTimeNotIncreasing），实际 %v", err)
+	}
+}
+
 func TestOverTempSummaryAndEndBoundary(t *testing.T) {
 	clock := newFakeClock(time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC))
 	repo := NewRepository(clock)
