@@ -114,7 +114,7 @@ func (r *Repository) AddReading(batchID string, reading Reading) error {
 			return ErrReadingTimeNotIncreasing
 		}
 	}
-	if reading.Time.Before(batch.StartTime) {
+	if !reading.Time.After(batch.StartTime) {
 		return ErrReadingTimeBeforeStart
 	}
 	batch.Readings = append(batch.Readings, reading)

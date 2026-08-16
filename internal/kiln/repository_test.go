@@ -8,8 +8,8 @@ import (
 
 // fakeClock 可控时钟
 type fakeClock struct {
-	mu    sync.Mutex
-	now   time.Time
+	mu  sync.Mutex
+	now time.Time
 }
 
 func (c *fakeClock) Now() time.Time {
