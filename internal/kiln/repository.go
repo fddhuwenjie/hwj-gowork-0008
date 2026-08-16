@@ -189,10 +189,11 @@ func calculateSummary(readings []Reading, limit float64) Summary {
 	}
 	summary.PeakTemperature = peak
 
-	// 超温区间
+	// 超温区间：仅严格高于上限的读数视为超温。读数恰好等于上限时属于
+	// “达到上限”而非“超过上限”，不应形成超温区间。
 	var intervalStart *time.Time
 	for i, r := range readings {
-		if r.Temperature >= limit {
+		if r.Temperature > limit {
 			if intervalStart == nil {
 				t := r.Time
 				intervalStart = &t

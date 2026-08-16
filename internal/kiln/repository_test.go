@@ -195,6 +195,53 @@ func TestReadingAtSetpointIsNotOverTemperature(t *testing.T) {
 	}
 }
 
+// TestOverTempClassificationBoundary 确认超温分类的三类边界：
+//   - 严格低于上限：不超温
+//   - 恰好等于上限：不超温（等值边界，曾因 >= 被误判）
+//   - 严格高于上限：超温
+//
+// 读数序列（上限 1000）：低于 980、等于 1000、高于 1050、等于 1000、低于 970。
+// 期望仅 1050 形成单个超温区间，两侧的等值读数不并入区间。
+func TestOverTempClassificationBoundary(t *testing.T) {
+	clock := newFakeClock(time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC))
+	repo := NewRepository(clock)
+	kiln, _ := repo.CreateKiln("测试窑炉")
+	batch, _ := repo.CreateBatch(kiln.ID, 1000.0)
+
+	base := clock.Now()
+	readings := []Reading{
+		{Time: base.Add(0 * time.Minute), Temperature: 980},  // 低于上限
+		{Time: base.Add(1 * time.Minute), Temperature: 1000}, // 等于上限
+		{Time: base.Add(2 * time.Minute), Temperature: 1050}, // 高于上限
+		{Time: base.Add(3 * time.Minute), Temperature: 1000}, // 等于上限
+		{Time: base.Add(4 * time.Minute), Temperature: 970},  // 低于上限
+	}
+	for _, r := range readings {
+		if err := repo.AddReading(batch.ID, r); err != nil {
+			t.Fatalf("添加读数失败: %v", err)
+		}
+	}
+
+	summary, err := repo.GetBatchSummary(batch.ID)
+	if err != nil {
+		t.Fatalf("查询摘要失败: %v", err)
+	}
+
+	// 峰值取最高读数
+	if summary.PeakTemperature != 1050.0 {
+		t.Fatalf("期望峰值 1050，实际 %f", summary.PeakTemperature)
+	}
+
+	// 仅 1050 形成单一超温区间 [2min, 2min]
+	if len(summary.OverTempIntervals) != 1 {
+		t.Fatalf("期望 1 个超温区间（仅 1050），实际 %d: %+v", len(summary.OverTempIntervals), summary.OverTempIntervals)
+	}
+	interval := summary.OverTempIntervals[0]
+	if !interval.Start.Equal(base.Add(2*time.Minute)) || !interval.End.Equal(base.Add(2*time.Minute)) {
+		t.Fatalf("超温区间应为 [2min, 2min]，实际 [%v, %v]", interval.Start, interval.End)
+	}
+}
+
 func TestRunningBatchPerKiln(t *testing.T) {
 	clock := newFakeClock(time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC))
 	repo := NewRepository(clock)
