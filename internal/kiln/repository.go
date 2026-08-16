@@ -191,7 +191,7 @@ func calculateSummary(readings []Reading, limit float64) Summary {
 
 	// 超温区间
 	var intervalStart *time.Time
-	for _, r := range readings {
+	for i, r := range readings {
 		if r.Temperature > limit {
 			if intervalStart == nil {
 				t := r.Time
@@ -200,7 +200,7 @@ func calculateSummary(readings []Reading, limit float64) Summary {
 		} else {
 			if intervalStart != nil {
 				// 区间结束为上一个读数的时间
-				end := r.Time
+				end := readings[i-1].Time
 				summary.OverTempIntervals = append(summary.OverTempIntervals, Interval{
 					Start: *intervalStart,
 					End:   end,
