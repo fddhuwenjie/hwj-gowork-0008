@@ -192,7 +192,7 @@ func calculateSummary(readings []Reading, limit float64) Summary {
 	// 超温区间
 	var intervalStart *time.Time
 	for i, r := range readings {
-		if r.Temperature > limit {
+		if r.Temperature >= limit {
 			if intervalStart == nil {
 				t := r.Time
 				intervalStart = &t

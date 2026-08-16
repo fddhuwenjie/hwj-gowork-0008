@@ -8,8 +8,8 @@ import (
 
 // fakeClock 可控时钟
 type fakeClock struct {
-	mu    sync.Mutex
-	now   time.Time
+	mu  sync.Mutex
+	now time.Time
 }
 
 func (c *fakeClock) Now() time.Time {
@@ -175,6 +175,23 @@ func TestEndBatchEmptyReadings(t *testing.T) {
 	}
 	if len(summary.OverTempIntervals) != 0 {
 		t.Fatalf("空读数超温区间应为空，实际 %d", len(summary.OverTempIntervals))
+	}
+}
+
+func TestReadingAtSetpointIsNotOverTemperature(t *testing.T) {
+	clock := newFakeClock(time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC))
+	repo := NewRepository(clock)
+	kiln, _ := repo.CreateKiln("测试窑炉")
+	batch, _ := repo.CreateBatch(kiln.ID, 1000)
+	if err := repo.AddReading(batch.ID, Reading{Time: clock.Now(), Temperature: 1000}); err != nil {
+		t.Fatalf("添加读数失败: %v", err)
+	}
+	summary, err := repo.GetBatchSummary(batch.ID)
+	if err != nil {
+		t.Fatalf("查询摘要失败: %v", err)
+	}
+	if len(summary.OverTempIntervals) != 0 {
+		t.Fatalf("等于设定上限不应形成超温区间: %+v", summary.OverTempIntervals)
 	}
 }
 
