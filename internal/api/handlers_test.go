@@ -100,3 +100,52 @@ func TestAddReadingToClosedBatchReturnsConflict(t *testing.T) {
 		t.Fatalf("已结束批次追加读数状态码 = %d, want %d; response=%s", w.Code, http.StatusConflict, w.Body.String())
 	}
 }
+
+// TestAddReadingStatusCodes 校验追加读数接口的错误状态码映射，
+// 确保客户端可按状态码区分“批次已结束（状态冲突）”、“批次不存在”与“时间非法”。
+func TestAddReadingStatusCodes(t *testing.T) {
+	clock := &fakeClock{now: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)}
+	repo := kiln.NewRepository(clock)
+	handler := NewHandler(repo)
+
+	t.Run("已结束批次返回409状态冲突", func(t *testing.T) {
+		kilnObj, _ := repo.CreateKiln("测试窑炉")
+		batch, _ := repo.CreateBatch(kilnObj.ID, 1000)
+		if _, err := repo.EndBatch(batch.ID); err != nil {
+			t.Fatalf("结束批次失败: %v", err)
+		}
+		body := []byte(`{"time":"2024-01-01T00:01:00Z","temperature":900}`)
+		req := httptest.NewRequest(http.MethodPost, "/batches/"+batch.ID+"/readings", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		if w.Code != http.StatusConflict {
+			t.Fatalf("已结束批次追加读数状态码 = %d, want %d; response=%s", w.Code, http.StatusConflict, w.Body.String())
+		}
+	})
+
+	t.Run("不存在的批次返回404", func(t *testing.T) {
+		body := []byte(`{"time":"2024-01-01T00:01:00Z","temperature":900}`)
+		req := httptest.NewRequest(http.MethodPost, "/batches/batch-not-exist/readings", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		if w.Code != http.StatusNotFound {
+			t.Fatalf("不存在的批次追加读数状态码 = %d, want %d; response=%s", w.Code, http.StatusNotFound, w.Body.String())
+		}
+	})
+
+	t.Run("时间早于开始时间返回400", func(t *testing.T) {
+		kilnObj, _ := repo.CreateKiln("时间非法窑炉")
+		batch, _ := repo.CreateBatch(kilnObj.ID, 1000)
+		// 批次开始时间为 clock.Now()（2024-01-01T00:00:00Z），读数时间早于它
+		body := []byte(`{"time":"2023-12-31T23:00:00Z","temperature":900}`)
+		req := httptest.NewRequest(http.MethodPost, "/batches/"+batch.ID+"/readings", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("非法时间追加读数状态码 = %d, want %d; response=%s", w.Code, http.StatusBadRequest, w.Body.String())
+		}
+	})
+}
